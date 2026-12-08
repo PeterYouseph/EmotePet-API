@@ -1,0 +1,64 @@
+service: emotepet-api
+frameworkVersion: "3"
+
+provider:
+  name: aws
+  runtime: python3.12
+  region: ${opt:region, 'us-east-1'}
+  stage: ${opt:stage, 'dev'}
+  timeout: 29
+  memorySize: 512
+  environment:
+    EMOTEPET_MODE: ${env:EMOTEPET_MODE, 'aws'}
+    AWS_REGION: ${self:provider.region}
+    S3_BUCKET_NAME: ${env:S3_BUCKET_NAME, 'emotepet-media-bucket'}
+    BEDROCK_DEFAULT_MODEL: ${env:BEDROCK_DEFAULT_MODEL, 'nova-lite'}
+    DEFAULT_LANGUAGE: ${env:DEFAULT_LANGUAGE, 'en'}
+    CLOUDWATCH_LOG_GROUP: /aws/lambda/${self:service}-${self:provider.stage}-api
+    CLOUDWATCH_ENABLED: "false"
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - rekognition:DetectFaces
+            - rekognition:DetectLabels
+          Resource: "*"
+        - Effect: Allow
+          Action:
+            - s3:GetObject
+          Resource:
+            - arn:aws:s3:::${env:S3_BUCKET_NAME, 'emotepet-media-bucket'}/*
+        - Effect: Allow
+          Action:
+            - bedrock:InvokeModel
+          Resource:
+            - arn:aws:bedrock:${self:provider.region}::foundation-model/amazon.nova-lite-v1:0
+            - arn:aws:bedrock:${self:provider.region}::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0
+            - arn:aws:bedrock:${self:provider.region}::foundation-model/meta.llama3-8b-instruct-v1:0
+            - arn:aws:bedrock:${self:provider.region}::foundation-model/amazon.titan-text-express-v1
+
+functions:
+  api:
+    handler: handler.lambda_handler
+    events:
+      - httpApi:
+          path: /{proxy+}
+          method: "*"
+      - httpApi:
+          path: /
+          method: "*"
+
+package:
+  patterns:
+    - "!**"
+    - "handler.py"
+    - "src/**"
+
+plugins:
+  - serverless-python-requirements
+
+custom:
+  pythonRequirements:
+    dockerizePip: non-linux
+    slim: true

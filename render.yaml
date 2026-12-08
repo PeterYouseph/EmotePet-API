@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: emotepet-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: EMOTEPET_MODE
+        value: demo
+      - key: BEDROCK_DEFAULT_MODEL
+        value: nova-lite
+      - key: DEFAULT_LANGUAGE
+        value: en

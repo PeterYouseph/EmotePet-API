@@ -1,0 +1,11 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      EMOTEPET_MODE: ${EMOTEPET_MODE:-demo}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      BEDROCK_DEFAULT_MODEL: ${BEDROCK_DEFAULT_MODEL:-nova-lite}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
+    restart: unless-stopped
