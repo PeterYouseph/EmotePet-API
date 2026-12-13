@@ -9,7 +9,7 @@ from typing import Any, Literal
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from src.config import ModelSpec, Settings, resolve_model_spec
+from src.config import ModelSpec, Settings, build_botocore_config, resolve_model_spec
 from src.schemas import PetCareTips
 
 
@@ -71,7 +71,11 @@ class BedrockService:
     @property
     def client(self) -> Any:
         if self._client is None:
-            self._client = boto3.client("bedrock-runtime", region_name=self.settings.aws_region)
+            self._client = boto3.client(
+                "bedrock-runtime",
+                region_name=self.settings.aws_region,
+                config=build_botocore_config(self.settings),
+            )
         return self._client
 
     def generate_care_tips(

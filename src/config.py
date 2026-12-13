@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from botocore.config import Config
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -87,6 +88,26 @@ class Settings(BaseSettings):
     cloudwatch_log_group: str = "emotepet-vision-logs"
     cloudwatch_enabled: bool = False
     log_level: str = "INFO"
+
+    aws_max_pool_connections: int = 25
+    aws_connect_timeout_s: float = 5.0
+    aws_read_timeout_s: float = 30.0
+    aws_max_retries: int = 3
+
+    pipeline_max_workers: int = 4
+    care_tips_cache_maxsize: int = 512
+    care_tips_cache_ttl_s: float = 3600.0
+
+
+def build_botocore_config(settings: Settings) -> Config:
+    """Build a shared botocore Config with connection pooling, timeouts, and standard retries."""
+    return Config(
+        region_name=settings.aws_region,
+        max_pool_connections=settings.aws_max_pool_connections,
+        connect_timeout=settings.aws_connect_timeout_s,
+        read_timeout=settings.aws_read_timeout_s,
+        retries={"max_attempts": settings.aws_max_retries, "mode": "standard"},
+    )
 
 
 def get_settings() -> Settings:

@@ -9,7 +9,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
-from src.config import Settings
+from src.config import Settings, build_botocore_config
 
 
 class S3Service:
@@ -22,7 +22,11 @@ class S3Service:
     @property
     def client(self) -> Any:
         if self._client is None:
-            self._client = boto3.client("s3", region_name=self.settings.aws_region)
+            self._client = boto3.client(
+                "s3",
+                region_name=self.settings.aws_region,
+                config=build_botocore_config(self.settings),
+            )
         return self._client
 
     def get_image_metadata(self, bucket: str, image_name: str) -> dict[str, Any]:

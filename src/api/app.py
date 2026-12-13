@@ -1,5 +1,8 @@
 """FastAPI application exposing V1/V2 multimodal vision and multi-model GenAI endpoints."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
@@ -18,8 +21,24 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB (Amazon Rekognition synchronous byte 
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
-def create_app(settings_override: Settings | None = None) -> FastAPI:
-    """Create and configure the EmotePet FastAPI application."""
+def create_app(
+    settings_override: Settings | None = None,
+    pipeline_override: VisionPipeline | None = None,
+) -> FastAPI:
+    """Create and configure the EmotePet FastAPI application with a shared pipeline singleton."""
+    settings = settings_override or get_settings()
+    shared_pipeline = pipeline_override or VisionPipeline.from_settings(settings)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        application.state.settings = settings
+        application.state.pipeline = shared_pipeline
+        try:
+            yield
+        finally:
+            if pipeline_override is None:
+                shared_pipeline.close()
+
     app = FastAPI(
         title="EmotePet API",
         version="2.0.0",
@@ -27,27 +46,28 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             "Multimodal Cloud AI API for human facial emotion recognition, pet breed detection, "
             "and multi-model Generative AI care recommendations (Amazon Rekognition + Amazon Bedrock)."
         ),
+        lifespan=lifespan,
     )
+    app.state.settings = settings
+    app.state.pipeline = shared_pipeline
 
     def _get_settings() -> Settings:
-        return settings_override or get_settings()
+        return settings
 
-    def _get_pipeline(
-        settings: Annotated[Settings, Depends(_get_settings)],
-    ) -> VisionPipeline:
-        return VisionPipeline.from_settings(settings)
+    def _get_pipeline() -> VisionPipeline:
+        return shared_pipeline
 
     @app.get("/", response_model=HealthResponse, tags=["Health"])
     @app.get("/health", response_model=HealthResponse, tags=["Health"])
     def health(
-        settings: Annotated[Settings, Depends(_get_settings)],
+        cfg: Annotated[Settings, Depends(_get_settings)],
     ) -> HealthResponse:
         return HealthResponse(
             status="ok",
             service="emotepet-api",
             version=app.version,
-            mode=settings.emotepet_mode,
-            default_model=settings.bedrock_default_model,
+            mode=cfg.emotepet_mode,
+            default_model=cfg.bedrock_default_model,
         )
 
     @app.get("/v1", tags=["Metadata"])
@@ -79,6 +99,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             )
             for spec in MODEL_REGISTRY.values()
         ]
+
+    @app.get("/v2/cache/stats", tags=["Observability"])
+    def cache_stats(
+        pipeline: Annotated[VisionPipeline, Depends(_get_pipeline)],
+    ) -> dict[str, int | float]:
+        """Return live hit/miss statistics for the GenAI care-tips TTL cache."""
+        return pipeline.cache_stats()
 
     @app.post("/v1/vision", response_model=VisionV1Response, tags=["Vision V1"])
     def vision_v1(
@@ -125,7 +152,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 detail=f"Unsupported content type '{file.content_type}'. Allowed: {sorted(ALLOWED_CONTENT_TYPES)}",
             )
 
-        data = await file.read()
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
         if not data:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
         if len(data) > MAX_UPLOAD_BYTES:
@@ -135,7 +162,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             )
 
         try:
-            return pipeline.analyze_uploaded_bytes(
+            return await asyncio.to_thread(
+                pipeline.analyze_uploaded_bytes,
                 image_bytes=data,
                 filename=file.filename or "upload.jpg",
                 model_key=model,

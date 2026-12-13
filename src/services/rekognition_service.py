@@ -6,7 +6,7 @@ from typing import Any
 
 import boto3
 
-from src.config import Settings
+from src.config import Settings, build_botocore_config
 from src.schemas import BoundingBox, FaceEmotion, PetLabel
 
 PET_PARENT_LABELS = {"Dog", "Cat", "Bird", "Fish", "Reptile", "Mammal", "Pet"}
@@ -40,7 +40,11 @@ class RekognitionService:
     @property
     def client(self) -> Any:
         if self._client is None:
-            self._client = boto3.client("rekognition", region_name=self.settings.aws_region)
+            self._client = boto3.client(
+                "rekognition",
+                region_name=self.settings.aws_region,
+                config=build_botocore_config(self.settings),
+            )
         return self._client
 
     @staticmethod
