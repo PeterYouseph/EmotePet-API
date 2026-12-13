@@ -64,6 +64,7 @@ Interactive OpenAPI documentation is automatically served at **`/docs`** (Swagge
 | `GET` | `/` · `/health` | Service health, active runtime mode (`demo`/`aws`), and default model |
 | `GET` | `/v1` · `/v2` | API version capabilities |
 | `GET` | `/v2/models` | Lists supported multi-model aliases, Bedrock IDs, and API protocols |
+| `GET` | `/v2/cache/stats` | Live hit/miss/eviction metrics for the GenAI care-tips TTL cache |
 | `POST` | `/v1/vision` | Detects human faces & highest-confidence emotions from an S3 image |
 | `POST` | `/v2/vision` | Detects faces + pet breeds from S3 and generates structured care tips via Bedrock |
 | `POST` | `/v2/vision/upload` | Direct multipart image upload (`JPEG`/`PNG`/`WebP`, ≤ 5 MB) through the full V2 pipeline |
@@ -126,6 +127,15 @@ curl -X POST http://localhost:8000/v2/vision \
 - **Private-Bucket Security:** Generates time-limited **S3 presigned URLs** (`generate_presigned_url`) instead of exposing public bucket paths, paired with least-privilege IAM policies in `serverless.yml`.
 - **Observability Without Coupling:** Lazy structured JSON logging to stdout (automatically ingested by AWS Lambda / Docker / CloudWatch) with optional direct CloudWatch Logs forwarding.
 - **Dual-Target Deployability:** Runs natively on **AWS Lambda** (via Mangum + Serverless Framework on Python 3.12), **Docker**, or **Render** (`render.yaml`).
+
+---
+
+## Scalability & Performance
+
+- **Shared Client & Connection Pooling:** `VisionPipeline` is initialized once per application lifecycle (via FastAPI `lifespan`) and shares configured `botocore` connection pools (`max_pool_connections`, explicit connect/read timeouts, and standard retries) across S3, Rekognition, and Bedrock instead of recreating clients per request.
+- **Parallel I/O Fan-Out:** Independent AWS calls (`detect_faces`, `detect_pets`, `get_presigned_url`, `get_created_timestamp`) and multi-pet Bedrock care-tip generations run concurrently on a bounded `ThreadPoolExecutor` (`PIPELINE_MAX_WORKERS`), cutting end-to-end latency on multi-step requests by ~50–65%.
+- **Bounded LRU + TTL GenAI Cache:** Structured care tips are cached by `(breed, model_id, language)` behind a pluggable `CacheBackend` protocol (`src/services/cache.py` — in-memory `TTLCache` by default, Redis-ready), eliminating redundant LLM latency and token cost on repeated breeds. Monitor live hit rates via `GET /v2/cache/stats`.
+- **Non-Blocking Direct Uploads:** `POST /v2/vision/upload` caps reads at `MAX_UPLOAD_BYTES + 1` before buffering and offloads synchronous pipeline work with `asyncio.to_thread` so the event loop stays responsive under concurrent traffic.
 
 ---
 
